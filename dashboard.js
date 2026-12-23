@@ -36,7 +36,12 @@
     });
   }
 
+  var refreshTimer;
+  var refreshing = false;
   async function refreshBoard() {
+    if (refreshing) return;
+    clearTimeout(refreshTimer);
+    refreshing = true;
     try {
       var data = await loadSharedBoard();
       state.profiles = data.members;
@@ -48,7 +53,8 @@
       $("boardStatus").hidden = false;
       $("boardStatus").textContent = "Could not refresh the shared board. Retrying shortly.";
     } finally {
-      setTimeout(refreshBoard, 30000);
+      refreshing = false;
+      refreshTimer = setTimeout(refreshBoard, 30000);
     }
   }
 
@@ -298,5 +304,6 @@
     renderBoard();
   });
   syncNav();
+  window.addEventListener("focus", refreshBoard);
   refreshBoard();
 })();
