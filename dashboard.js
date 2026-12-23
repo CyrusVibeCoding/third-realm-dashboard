@@ -38,6 +38,7 @@
 
   var refreshTimer;
   var refreshing = false;
+  var refreshAgain = false;
   async function refreshBoard() {
     if (refreshing) return;
     clearTimeout(refreshTimer);
@@ -54,13 +55,14 @@
       $("boardStatus").textContent = "Could not refresh the shared board. Retrying shortly.";
     } finally {
       refreshing = false;
-      refreshTimer = setTimeout(refreshBoard, 30000);
+      refreshTimer = setTimeout(refreshBoard, refreshAgain ? 0 : 30000);
+      refreshAgain = false;
     }
   }
 
   function sharedImages(images) {
     return Array.isArray(images) ? images.filter(function (url) {
-      return typeof url === "string" && /^https:\/\//i.test(url);
+      return typeof url === "string" && /^(https:\/\/|data:image\/(png|jpeg|webp|gif);base64,)/i.test(url);
     }) : [];
   }
 
@@ -280,12 +282,129 @@
     });
   }
   function closeDetail() { $("detailBg").classList.remove("open"); }
+
+  var taskForm = $("taskForm");
+  var saveTask = taskForm.querySelector('[type="submit"]');
+  var taskFiles = [];
+
+  function closeTaskForm() {
+    if (saveTask.disabled) return;
+    $("modalBg").classList.remove("open");
+    $("addBtn").focus();
+  }
+
+  $("addBtn").addEventListener("click", function () {
+    taskForm.reset();
+    taskFiles = [];
+    $("thumbs").textContent = "";
+    $("taskError").textContent = "";
+    $("fAssignee").innerHTML = '<option value="">Unassigned</option>' + state.profiles.map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + esc(p.display_name) + '</option>';
+    }).join("");
+    $("modalBg").classList.add("open");
+    $("fTitle").focus();
+  });
+  $("cancelBtn").addEventListener("click", closeTaskForm);
+  $("modalBg").addEventListener("click", function (event) {
+    if (event.target === $("modalBg")) closeTaskForm();
+  });
+
+  function addTaskFiles(files) {
+    if (saveTask.disabled) return;
+    var next = taskFiles.concat(Array.from(files));
+    if (next.length > 4 || next.some(function (file) {
+      return !/^image\/(png|jpeg|webp|gif)$/.test(file.type) || !file.size;
+    }) || next.reduce(function (total, file) { return total + file.size; }, 0) > 1000000) {
+      $("taskError").textContent = "Use up to four PNG, JPEG, WebP, or GIF files under 1 MB total.";
+      return;
+    }
+    taskFiles = next;
+    $("taskError").textContent = "";
+    renderTaskFiles();
+  }
+
+  function renderTaskFiles() {
+    $("thumbs").replaceChildren();
+    taskFiles.forEach(function (file, index) {
+      var button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn-ghost";
+      button.textContent = "Remove " + file.name;
+      button.onclick = function () {
+        if (saveTask.disabled) return;
+        taskFiles.splice(index, 1);
+        renderTaskFiles();
+      };
+      $("thumbs").append(button);
+    });
+  }
+
+  $("fFiles").addEventListener("change", function (event) {
+    addTaskFiles(event.target.files);
+    event.target.value = "";
+  });
+  taskForm.addEventListener("paste", function (event) {
+    if (event.clipboardData && event.clipboardData.files.length) {
+      event.preventDefault();
+      addTaskFiles(event.clipboardData.files);
+    }
+  });
+
+  taskForm.addEventListener("submit", async function (event) {
+    event.preventDefault();
+    if (saveTask.disabled) return;
+    var title = $("fTitle").value.trim();
+    if (!title) {
+      $("taskError").textContent = "Enter a task title.";
+      $("fTitle").focus();
+      return;
+    }
+    var task = {
+      title: title,
+      description: $("fDesc").value.trim(),
+      assignee: $("fAssignee").value || null,
+      priority: $("fPrio").value,
+      status: $("fStatus").value,
+      due_date: $("fDue").value || null
+    };
+    saveTask.disabled = true;
+    saveTask.textContent = "Saving…";
+    $("taskError").textContent = "";
+    try {
+      task.images = await Promise.all(taskFiles.map(function (file) {
+        return new Promise(function (resolve, reject) {
+          var reader = new FileReader();
+          reader.onload = function () { resolve(reader.result); };
+          reader.onerror = function () { reject(reader.error); };
+          reader.readAsDataURL(file);
+        });
+      }));
+      await createSharedTask(task);
+    } catch {
+      $("taskError").textContent = "Could not confirm the save. Check the board before trying again.";
+      return;
+    } finally {
+      saveTask.disabled = false;
+      saveTask.textContent = "Save";
+    }
+    closeTaskForm();
+    $("search").value = state.q = "";
+    $("filterAssignee").value = state.who = "";
+    $("navDashboard").click();
+    if (refreshing) {
+      // A read already in flight may have started before the insert committed.
+      refreshAgain = true;
+    } else {
+      refreshBoard();
+    }
+  });
   $("detailBg").addEventListener("click", function (e) { if (e.target === $("detailBg")) closeDetail(); });
 
   $("lightbox").addEventListener("click", function () { $("lightbox").classList.remove("open"); });
   document.addEventListener("keydown", function (e) {
     if (e.key !== "Escape") return;
     if ($("lightbox").classList.contains("open")) $("lightbox").classList.remove("open");
+    else if ($("modalBg").classList.contains("open")) closeTaskForm();
     else closeDetail();
   });
   $("search").addEventListener("input", function (e) { state.q = e.target.value; renderBoard(); });

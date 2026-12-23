@@ -27,3 +27,13 @@ async function loadSharedBoard() {
   ]);
   return { members, tasks };
 }
+
+async function createSharedTask(task) {
+  const response = await fetch(sharedBoardApi + "third_realm_tasks", {
+    method: "POST",
+    headers: { apikey: sharedBoardKey, "Content-Type": "application/json" },
+    body: JSON.stringify(task),
+    signal: AbortSignal.timeout(15000)
+  });
+  if (!response.ok) throw new Error("Could not create task (" + response.status + ")");
+}
