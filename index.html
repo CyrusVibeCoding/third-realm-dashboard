@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Dashboard · Third Realm Productions</title>
+  <script>
+    try {
+      if (localStorage.getItem("third-realm-dashboard-theme") === "dark") {
+        document.documentElement.dataset.theme = "dark";
+      }
+    } catch {}
+  </script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -93,6 +100,7 @@
 
   <div class="lightbox" id="lightbox"><img id="lbImg" alt="" /></div>
   <div class="toast" id="toast"></div>
+  <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">Dark mode</button>
 
   <script src="storage.js"></script>
   <script src="dashboard.js"></script>

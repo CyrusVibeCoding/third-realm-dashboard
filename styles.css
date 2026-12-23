@@ -321,6 +321,60 @@ a { color: inherit; }
 .sidebar .side-section { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #addMember { color: var(--ink); text-decoration: underline; font-size: 12px; white-space: nowrap; }
 .local-note { margin: auto 8px 0; color: var(--muted); font-size: 12px; }
+.main { padding-bottom: 80px; }
+.theme-toggle {
+  position: fixed;
+  z-index: 20;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 4px 16px #0002;
+}
+.theme-toggle:hover, .theme-toggle[aria-pressed="true"] { background: var(--card-soft); }
+.theme-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px; }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --cream: #121411;
+  --cream-2: #1b1e19;
+  --sand: #343a30;
+  --ink: #f1f3e9;
+  --muted: #b2b8aa;
+  --card: #20241e;
+  --card-soft: #282e25;
+  --line: #3d4638;
+  --gauge-track: #626d5a;
+}
+[data-theme="dark"] :is(.app, .main) { background: var(--cream); }
+[data-theme="dark"] :is(.sidebar, .card, .tagpill, .modal, .comment-item, .comment-file) {
+  background: var(--card);
+}
+[data-theme="dark"] :is(.brand .logo, .btn-add, .btn-primary, .toast) { color: var(--cream); }
+[data-theme="dark"] .stats-panel { background: #252f22; }
+[data-theme="dark"] .bar.empty {
+  background: repeating-linear-gradient(135deg, var(--gauge-track) 0 3px, transparent 3px 6px);
+}
+[data-theme="dark"] .col-body.over { background: var(--card-soft); outline-color: var(--gauge-track); }
+[data-theme="dark"] :is(.side-section, .empty-note, .desc.none, .comment-empty, .comment-attach) {
+  color: var(--muted);
+}
+[data-theme="dark"] :is(.detail .desc:not(.none), .detail .comment-item p) { color: var(--ink); }
+[data-theme="dark"] :is(.field input, .field select, .field textarea, .comment-form textarea):focus {
+  background: var(--card);
+}
+[data-theme="dark"] .avatar .dot { border-color: var(--card); }
+[data-theme="dark"] .prio-high { background: #452824; border-color: #70423a; color: #ffc2b6; }
+[data-theme="dark"] .prio-med { background: #42351f; border-color: #695532; color: #f7d38d; }
+[data-theme="dark"] .prio-low { background: #253e2c; border-color: #3a6044; color: #abe2b9; }
+[data-theme="dark"] .btn-danger { color: #ffc2b6; border-color: #70423a; }
+
 @media (max-width: 800px) {
   .sidebar .brand { flex-shrink: 0; }
   .sidebar .side-section { margin: 0; font-size: 0; }

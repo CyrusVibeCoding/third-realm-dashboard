@@ -8,6 +8,17 @@
   var ARCHIVE_AGE_MS = 48 * 60 * 60 * 1000;
   var state = { profiles: [], tasks: [], editing: null, q: "", who: "", view: "dashboard", keep: [], pending: [], commentPending: [] };
   var $ = function (id) { return document.getElementById(id); };
+  var root = document.documentElement;
+  var themeToggle = $("themeToggle");
+  themeToggle.setAttribute("aria-pressed", String(root.dataset.theme === "dark"));
+  themeToggle.addEventListener("click", function () {
+    var dark = root.dataset.theme !== "dark";
+    root.dataset.theme = dark ? "dark" : "light";
+    themeToggle.setAttribute("aria-pressed", String(dark));
+    try {
+      localStorage.setItem("third-realm-dashboard-theme", root.dataset.theme);
+    } catch {}
+  });
   var COLORS = ["#2dc76a", "#e8833a", "#4a7bd8", "#c4478f", "#8a63d2"];
   function colorFor(id) {
     var hash = 0;
@@ -120,7 +131,7 @@
       var x2 = 100 + Math.cos(a) * 94, y2 = 100 + Math.sin(a) * 94;
       var on = (i / (n - 1)) * 100 <= pct && pct > 0;
       ticks += '<line x1="' + x1.toFixed(1) + '" y1="' + y1.toFixed(1) + '" x2="' + x2.toFixed(1) + '" y2="' + y2.toFixed(1) +
-        '" stroke="' + (on ? "#232321" : "#c9cab0") + '" stroke-width="2.4" stroke-linecap="round"/>';
+        '" stroke="' + (on ? "var(--ink)" : "var(--gauge-track, #c9cab0)") + '" stroke-width="2.4" stroke-linecap="round"/>';
     }
     $("gaugeSvg").innerHTML = ticks;
 
