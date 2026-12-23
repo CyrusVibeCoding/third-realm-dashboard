@@ -6,7 +6,7 @@
     { key: "done", label: "Done" },
   ];
   var ARCHIVE_AGE_MS = 48 * 60 * 60 * 1000;
-  var state = { profiles: [], tasks: [], editing: null, q: "", who: "", view: "dashboard", keep: [], pending: [], commentPending: [] };
+  var state = { profiles: [], tasks: [], q: "", who: "", view: "dashboard" };
   var $ = function (id) { return document.getElementById(id); };
   var root = document.documentElement;
   var themeToggle = $("themeToggle");
@@ -36,56 +36,27 @@
     });
   }
 
-  function toast(msg) {
-    var t = $("toast"); t.textContent = msg; t.classList.add("show");
-    setTimeout(function () { t.classList.remove("show"); }, 2400);
-  }
-
-  var db;
-  try {
-    db = await openDashboardStorage();
-    await load();
-  } catch {
-    toast("Browser storage is unavailable. Changes cannot be saved.");
-  }
-
-  async function load() {
-    [state.profiles, state.tasks] = await Promise.all([db.list("members"), db.list("tasks")]);
-    state.tasks.sort(function (a, b) { return b.created_at.localeCompare(a.created_at); });
-  }
-
-  async function change(store, id, update) {
+  async function refreshBoard() {
     try {
-      if (!db) throw new Error("Storage is unavailable");
-      await db.change(store, id, update);
-      await load();
-      renderAll();
-      return true;
+      var data = await loadSharedBoard();
+      state.profiles = data.members;
+      state.tasks = data.tasks;
+      $("boardStatus").hidden = true;
+      renderPeople();
+      renderBoard();
     } catch {
-      toast("Could not save. Check browser storage and try again.");
-      return false;
+      $("boardStatus").hidden = false;
+      $("boardStatus").textContent = "Could not refresh the shared board. Retrying shortly.";
+    } finally {
+      setTimeout(refreshBoard, 30000);
     }
   }
 
-  function readImages(files) {
-    return Promise.all(files.map(function (file) {
-      return new Promise(function (resolve, reject) {
-        var reader = new FileReader();
-        reader.onload = function () { resolve(reader.result); };
-        reader.onerror = function () { reject(reader.error); };
-        reader.readAsDataURL(file);
-      });
-    }));
+  function sharedImages(images) {
+    return Array.isArray(images) ? images.filter(function (url) {
+      return typeof url === "string" && /^https:\/\//i.test(url);
+    }) : [];
   }
-
-  $("addMember").addEventListener("click", async function () {
-    var name = (prompt("Member name") || "").trim();
-    if (!name) return;
-    if (name.length > 60) { toast("Use a name under 61 characters."); return; }
-    await change("members", crypto.randomUUID(), function () {
-      return { display_name: name };
-    });
-  });
 
   function profile(id) { return state.profiles.find(function (x) { return x.id === id; }); }
   function nameOf(id) { var p = profile(id); return p ? p.display_name : "Unassigned"; }
@@ -107,9 +78,7 @@
     var cur = $("filterAssignee").value;
     $("filterAssignee").innerHTML = opts; $("filterAssignee").value = cur;
 
-    $("fAssignee").innerHTML = '<option value="">Unassigned</option>' + state.profiles.map(function (p) {
-      return '<option value="' + p.id + '">' + esc(p.display_name) + "</option>";
-    }).join("");
+
   }
 
   // ---- Stats ----
@@ -140,7 +109,7 @@
     var monday = new Date(now); monday.setHours(0, 0, 0, 0);
     monday.setDate(now.getDate() - ((now.getDay() + 6) % 7));
     var counts = [0, 0, 0, 0, 0];
-    activeTasks.forEach(function (t) {
+    state.tasks.forEach(function (t) {
       if (t.status !== "done" || !t.completed_at) return;
       var d = new Date(t.completed_at);
       var idx = Math.floor((d - monday) / 86400000);
@@ -179,8 +148,7 @@
     });
   }
   function commentImages(comment) {
-    if (!Array.isArray(comment && comment.images)) return [];
-    return comment.images.filter(function (x) { return typeof x === "string" && x; });
+    return sharedImages(comment && comment.images);
   }
   function visible(t) {
     if (state.view === "archive" && !isArchivedTask(t)) return false;
@@ -210,11 +178,11 @@
       var cards = archived.map(function (t) {
         var prio = t.priority === "high" ? "prio-high" : t.priority === "low" ? "prio-low" : "prio-med";
         var who = t.assignee ? nameOf(t.assignee) : "Unassigned";
-        var imgs = (t.images || []);
+        var imgs = sharedImages(t.images);
         var imgHtml = imgs.length ? '<div class="card-img" data-zoom="' + esc(imgs[0]) + '"><img src="' + esc(imgs[0]) + '" alt="" loading="lazy" draggable="false" />' +
           (imgs.length > 1 ? '<span class="more">+' + (imgs.length - 1) + "</span>" : "") + "</div>" : "";
-        return '<div class="card done" draggable="true" data-id="' + t.id + '">' + imgHtml +
-          '<div class="top"><h5>' + esc(t.title) + '</h5><button class="menu" data-edit="' + t.id + '" title="Edit">⋮</button></div>' +
+        return '<div class="card done" tabindex="0" data-id="' + t.id + '">' + imgHtml +
+          '<div class="top"><h5>' + esc(t.title) + '</h5></div>' +
           "<p>" + esc(t.description || "") + "</p>" +
           '<div class="meta"><span class="tagpill">📅 ' + fmtDate(t.due_date) + '</span>' +
           '<span class="tagpill ' + prio + '">' + esc(t.priority) + "</span>" +
@@ -223,7 +191,7 @@
       }).join("") || '<div class="empty-note">No archived tasks yet</div>';
       $("board").innerHTML = '<div><div class="col-head"><h3>Archive</h3><span class="count-pill">' + archived.length +
         '</span></div><div class="col-body" data-col="done">' + cards + "</div></div>";
-      wireDnD();
+      wireCards();
       return;
     }
     $("board").innerHTML = COLS.map(function (c) {
@@ -231,11 +199,11 @@
       var cards = items.map(function (t) {
         var prio = t.priority === "high" ? "prio-high" : t.priority === "low" ? "prio-low" : "prio-med";
         var who = t.assignee ? nameOf(t.assignee) : "Unassigned";
-        var imgs = (t.images || []);
+        var imgs = sharedImages(t.images);
         var imgHtml = imgs.length ? '<div class="card-img" data-zoom="' + esc(imgs[0]) + '"><img src="' + esc(imgs[0]) + '" alt="" loading="lazy" draggable="false" />' +
           (imgs.length > 1 ? '<span class="more">+' + (imgs.length - 1) + "</span>" : "") + "</div>" : "";
-        return '<div class="card' + (t.status === "done" ? " done" : "") + '" draggable="true" data-id="' + t.id + '">' + imgHtml +
-          '<div class="top"><h5>' + esc(t.title) + '</h5><button class="menu" data-edit="' + t.id + '" title="Edit">⋮</button></div>' +
+        return '<div class="card' + (t.status === "done" ? " done" : "") + '" tabindex="0" data-id="' + t.id + '">' + imgHtml +
+          '<div class="top"><h5>' + esc(t.title) + '</h5></div>' +
           "<p>" + esc(t.description || "") + "</p>" +
           '<div class="meta"><span class="tagpill">📅 ' + fmtDate(t.due_date) + '</span>' +
           '<span class="tagpill ' + prio + '">' + esc(t.priority) + "</span>" +
@@ -245,72 +213,34 @@
       return '<div><div class="col-head"><h3>' + c.label + '</h3><span class="count-pill">' + items.length +
         '</span></div><div class="col-body" data-col="' + c.key + '">' + cards + "</div></div>";
     }).join("");
-    wireDnD();
+    wireCards();
   }
 
-  function wireDnD() {
-    document.querySelectorAll(".card").forEach(function (el) {
-      el.addEventListener("dragstart", function (e) {
-        el.classList.add("dragging"); e.dataTransfer.setData("text/plain", el.dataset.id);
+  function wireCards() {
+    document.querySelectorAll(".card").forEach(function (card) {
+      card.addEventListener("click", function () { openDetail(card.dataset.id); });
+      card.addEventListener("keydown", function (event) {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        event.preventDefault();
+        openDetail(card.dataset.id);
       });
-      el.addEventListener("dragend", function () { el.classList.remove("dragging"); });
-    });
-    document.querySelectorAll(".col-body").forEach(function (col) {
-      col.addEventListener("dragover", function (e) { e.preventDefault(); col.classList.add("over"); });
-      col.addEventListener("dragleave", function () { col.classList.remove("over"); });
-      col.addEventListener("drop", async function (e) {
-        e.preventDefault(); col.classList.remove("over");
-        var id = e.dataTransfer.getData("text/plain");
-        await setStatus(id, col.dataset.col);
-      });
-    });
-    document.querySelectorAll(".card").forEach(function (el) {
-      el.addEventListener("click", function () { openDetail(el.dataset.id); });
     });
     document.querySelectorAll("[data-zoom]").forEach(function (el) {
-      el.addEventListener("click", function (e) { e.stopPropagation(); $("lbImg").src = el.dataset.zoom; $("lightbox").classList.add("open"); });
-    });
-    document.querySelectorAll("[data-edit]").forEach(function (b) {
-      b.addEventListener("click", function (e) { e.stopPropagation(); openModal(b.dataset.edit); });
-    });
-  }
-
-  async function setStatus(id, status) {
-    var t = state.tasks.find(function (x) { return String(x.id) === String(id); });
-    if (!t || t.status === status) return;
-    var patch = { status: status, completed_at: status === "done" ? new Date().toISOString() : null };
-    await change("tasks", t.id, function (current) {
-      if (!current || current.status === status) return current;
-      return Object.assign(current, patch);
+      el.addEventListener("click", function (event) {
+        event.stopPropagation();
+        $("lbImg").src = el.dataset.zoom;
+        $("lightbox").classList.add("open");
+      });
     });
   }
 
-  // ---- Modal ----
-  function openModal(id) {
-    var t = id ? state.tasks.find(function (x) { return String(x.id) === String(id); }) : null;
-    state.editing = t || null;
-    $("modalTitle").textContent = t ? "Edit task" : "New task";
-    $("fTitle").value = t ? t.title : "";
-    $("fDesc").value = t ? t.description || "" : "";
-    $("fAssignee").value = t ? t.assignee || "" : "";
-    $("fPrio").value = t ? t.priority : "medium";
-    $("fStatus").value = t ? t.status : "todo";
-    $("fDue").value = t ? t.due_date || "" : "";
-    $("delBtn").style.display = t ? "block" : "none";
-    state.keep = t ? (t.images || []).slice() : [];
-    state.pending = [];
-    $("fFiles").value = "";
-    renderThumbs();
-    $("modalBg").classList.add("open");
-    $("fTitle").focus();
-  }
   function openDetail(id) {
     var t = state.tasks.find(function (x) { return String(x.id) === String(id); });
     if (!t) return;
     var cols = { todo: "To Do", in_progress: "In Progress", review: "Review", done: "Done" };
     var prio = t.priority === "high" ? "prio-high" : t.priority === "low" ? "prio-low" : "prio-med";
     var who = t.assignee ? nameOf(t.assignee) : "Unassigned";
-    var imgs = (t.images || []);
+    var imgs = sharedImages(t.images);
     var comments = taskComments(t);
     function person(pid, nm) {
       return '<span class="avatar sm" style="background:' + (pid ? colorFor(pid) : "#aaa") + '">' + esc(initials(nm)) + "</span>" + esc(nm);
@@ -324,33 +254,6 @@
           return '<img src="' + esc(a) + '" alt="" data-z="' + esc(a) + '" />';
         }).join("") + "</div>" : "") + "</div>";
     }).join("") : '<div class="comment-empty">No comments yet.</div>';
-    state.commentPending = [];
-    function renderCommentThumbs() {
-      var root = $("dCommentThumbs");
-      root.textContent = "";
-      state.commentPending.forEach(function (f, i) {
-        var wrap = document.createElement("div");
-        wrap.className = "comment-file";
-        var name = document.createElement("span");
-        name.textContent = f.name;
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.dataset.rc = String(i);
-        btn.textContent = "×";
-        btn.addEventListener("click", function () { state.commentPending.splice(+btn.dataset.rc, 1); renderCommentThumbs(); });
-        wrap.appendChild(name);
-        wrap.appendChild(btn);
-        root.appendChild(wrap);
-      });
-    }
-    function addCommentFiles(list) {
-      Array.prototype.forEach.call(list, function (f) {
-        if (!/^image\//.test(f.type)) return;
-        if (f.size > 8 * 1024 * 1024) { toast(f.name + " is over 8 MB"); return; }
-        state.commentPending.push(f);
-      });
-      renderCommentThumbs();
-    }
     $("detail").innerHTML =
       '<div class="d-head"><h3>' + esc(t.title) + '</h3><button class="x" id="dClose" type="button">×</button></div>' +
       '<div class="chips"><span class="tagpill">' + cols[t.status] + '</span><span class="tagpill ' + prio + '">' + esc(t.priority) + " priority</span></div>" +
@@ -361,48 +264,11 @@
       "<div><small>Due date</small><span>" + (t.due_date ? "📅 " + fmtDate(t.due_date) : "No due date") + "</span></div>" +
       "<div><small>Created</small><span>" + (t.created_at ? new Date(t.created_at).toLocaleDateString() : "") + "</span></div>" +
       "</div>" +
-      '<section class="comments"><h4>Comments</h4><div class="comment-list">' + commentsHtml + '</div><form id="dCommentForm" class="comment-form">' +
-      '<textarea id="dCommentInput" rows="3" maxlength="800" placeholder="Add a comment..."></textarea>' +
-      '<label class="comment-attach"><span>Attach images or paste a screenshot</span><input id="dCommentFiles" type="file" accept="image/*" multiple /></label>' +
-      '<div class="thumbs comment-thumbs" id="dCommentThumbs"></div>' +
-      '<button type="submit" class="btn-primary" id="dCommentBtn">Post comment</button></form></section>' +
-      '<div class="modal-actions"><button type="button" class="btn-ghost" id="dDone">Close</button><button type="button" class="btn-primary" id="dEdit">Edit task</button></div>';
+      '<section class="comments"><h4>Comments</h4><div class="comment-list">' + commentsHtml + '</div></section>' +
+      '<div class="modal-actions"><button type="button" class="btn-ghost" id="dDone">Close</button></div>';
     $("detailBg").classList.add("open");
+    $("dClose").focus();
     $("dClose").onclick = $("dDone").onclick = closeDetail;
-    $("dEdit").onclick = function () { closeDetail(); openModal(t.id); };
-    $("dCommentFiles").addEventListener("change", function (e) { addCommentFiles(e.target.files); e.target.value = ""; });
-    $("dCommentInput").addEventListener("paste", function (e) {
-      if (!e.clipboardData) return;
-      addCommentFiles(e.clipboardData.files);
-      if (e.clipboardData.files && e.clipboardData.files.length) e.preventDefault();
-    });
-    renderCommentThumbs();
-    $("dCommentForm").onsubmit = async function (e) {
-      e.preventDefault();
-      var input = $("dCommentInput");
-      var btn = $("dCommentBtn");
-      var text = input.value.trim();
-      if (btn.disabled || (!text && !state.commentPending.length)) return;
-      btn.disabled = true;
-      btn.textContent = "Posting...";
-      try {
-        var images = await readImages(state.commentPending);
-        var comment = { text: text, images: images, created_at: new Date().toISOString() };
-        if (await change("tasks", t.id, function (current) {
-          if (!current) throw new Error("Task was deleted");
-          current.comments = taskComments(current).concat(comment);
-          return current;
-        })) {
-          if ($("dCommentBtn") === btn && $("detailBg").classList.contains("open")) openDetail(t.id);
-          toast("Comment added");
-        }
-      } catch {
-        toast("Could not read the attachment.");
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Post comment";
-      }
-    };
     $("detail").querySelectorAll("[data-z]").forEach(function (im) {
       im.onclick = function () { $("lbImg").src = im.dataset.z; $("lightbox").classList.add("open"); };
     });
@@ -410,95 +276,15 @@
   function closeDetail() { $("detailBg").classList.remove("open"); }
   $("detailBg").addEventListener("click", function (e) { if (e.target === $("detailBg")) closeDetail(); });
 
-  function renderThumbs() {
-    $("thumbs").querySelectorAll('img[src^="blob:"]').forEach(function (img) {
-      URL.revokeObjectURL(img.src);
-    });
-    var h = state.keep.map(function (a, i) {
-      return '<div class="thumb"><img src="' + esc(a || "") + '" alt="" /><button type="button" data-rk="' + i + '">×</button></div>';
-    }).join("") + state.pending.map(function (f, i) {
-      return '<div class="thumb"><img src="' + URL.createObjectURL(f) + '" alt="" /><button type="button" data-rp="' + i + '">×</button></div>';
-    }).join("");
-    $("thumbs").innerHTML = h;
-    $("thumbs").querySelectorAll("[data-rk]").forEach(function (b) {
-      b.addEventListener("click", function () { state.keep.splice(+b.dataset.rk, 1); renderThumbs(); });
-    });
-    $("thumbs").querySelectorAll("[data-rp]").forEach(function (b) {
-      b.addEventListener("click", function () { state.pending.splice(+b.dataset.rp, 1); renderThumbs(); });
-    });
-  }
-  function addFiles(list) {
-    Array.prototype.forEach.call(list, function (f) {
-      if (!/^image\//.test(f.type)) return;
-      if (f.size > 8 * 1024 * 1024) { toast(f.name + " is over 8 MB"); return; }
-      state.pending.push(f);
-    });
-    renderThumbs();
-  }
-  $("fFiles").addEventListener("change", function (e) { addFiles(e.target.files); e.target.value = ""; });
-  document.addEventListener("paste", function (e) {
-    if (!$("modalBg").classList.contains("open") || !e.clipboardData) return;
-    addFiles(e.clipboardData.files);
-  });
   $("lightbox").addEventListener("click", function () { $("lightbox").classList.remove("open"); });
   document.addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { $("lightbox").classList.remove("open"); closeModal(); closeDetail(); }
-  });
-
-  function closeModal() { $("modalBg").classList.remove("open"); }
-  $("addBtn").addEventListener("click", function () { openModal(null); });
-  $("cancelBtn").addEventListener("click", closeModal);
-  $("modalBg").addEventListener("click", function (e) { if (e.target === $("modalBg")) closeModal(); });
-
-  $("taskForm").addEventListener("submit", async function (e) {
-    e.preventDefault();
-    var status = $("fStatus").value;
-    var row = {
-      title: $("fTitle").value.trim(),
-      description: $("fDesc").value.trim(),
-      assignee: $("fAssignee").value || null,
-      priority: $("fPrio").value,
-      status: status,
-      due_date: $("fDue").value || null,
-    };
-    if (!row.title) { toast("Enter a task title."); return; }
-    var editing = state.editing;
-    var keep = state.keep.slice();
-    var saveBtn = $("taskForm").querySelector('[type="submit"]');
-    if (saveBtn.disabled) return;
-    saveBtn.disabled = true;
-    saveBtn.textContent = "Saving...";
-    try {
-      row.images = keep.concat(await readImages(state.pending));
-      var id = editing ? editing.id : crypto.randomUUID();
-      if (await change("tasks", id, function (current) {
-        if (editing && !current) throw new Error("Task was deleted");
-        var now = new Date().toISOString();
-        if (!current || current.status !== status) row.completed_at = status === "done" ? now : null;
-        return Object.assign(current || { created_at: now }, row);
-      })) {
-        if (state.editing === editing) closeModal();
-        toast("Saved");
-      }
-    } catch {
-      toast("Could not read the attachment.");
-    } finally {
-      saveBtn.disabled = false;
-      saveBtn.textContent = "Save";
-    }
-  });
-  $("delBtn").addEventListener("click", async function () {
-    if (!state.editing || !confirm("Delete this task?")) return;
-    var editing = state.editing;
-    if (await change("tasks", editing.id, function () { return undefined; })) {
-      if (state.editing === editing) closeModal();
-      toast("Deleted");
-    }
+    if (e.key !== "Escape") return;
+    if ($("lightbox").classList.contains("open")) $("lightbox").classList.remove("open");
+    else closeDetail();
   });
   $("search").addEventListener("input", function (e) { state.q = e.target.value; renderBoard(); });
   $("filterAssignee").addEventListener("change", function (e) { state.who = e.target.value; renderBoard(); });
 
-  function renderAll() { renderPeople(); renderStats(); renderBoard(); }
   $("navDashboard").addEventListener("click", function (e) {
     e.preventDefault();
     state.view = "dashboard";
@@ -512,5 +298,5 @@
     renderBoard();
   });
   syncNav();
-  renderAll();
+  refreshBoard();
 })();

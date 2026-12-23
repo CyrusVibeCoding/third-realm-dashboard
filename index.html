@@ -21,17 +21,16 @@
       <a class="side-link active" href="#" id="navDashboard">▦ Dashboard</a>
       <a class="side-link" href="#" id="navArchive">🗄 Archive</a>
 
-      <div class="side-section">Members <button id="addMember" type="button">Add member</button></div>
+      <div class="side-section">Members</div>
       <div class="member-list" id="members"></div>
 
-      <p class="local-note">Saved in this browser</p>
+      <p class="local-note">Public board · View only</p>
     </aside>
 
     <main class="main">
       <div class="topbar">
         <div class="search">🔍 <input id="search" placeholder="Search tasks..." /></div>
         <select class="chip" id="filterAssignee"><option value="">Everyone</option></select>
-        <button class="btn-add" id="addBtn">＋ Add task</button>
       </div>
 
       <section class="stats-panel" id="statsPanel">
@@ -54,44 +53,9 @@
         </div>
       </section>
 
+      <p id="boardStatus" class="board-status" role="status">Loading shared board…</p>
       <section class="board" id="board"></section>
     </main>
-  </div>
-
-  <!-- Task modal -->
-  <div class="modal-bg" id="modalBg">
-    <form class="modal" id="taskForm">
-      <h3 id="modalTitle">New task</h3>
-      <div class="field"><label>Title</label><input id="fTitle" required maxlength="80" /></div>
-      <div class="field"><label>Details</label><textarea id="fDesc" rows="3" maxlength="4000"></textarea></div>
-      <div class="field">
-        <label>Images (click, or paste a screenshot)</label>
-        <input id="fFiles" type="file" accept="image/*" multiple />
-        <div class="thumbs" id="thumbs"></div>
-      </div>
-      <div class="row2">
-        <div class="field"><label>Assigned to</label><select id="fAssignee"></select></div>
-        <div class="field"><label>Priority</label>
-          <select id="fPrio"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select>
-        </div>
-      </div>
-      <div class="row2">
-        <div class="field"><label>Status</label>
-          <select id="fStatus">
-            <option value="todo">To Do</option>
-            <option value="in_progress">In Progress</option>
-            <option value="review">Review</option>
-            <option value="done">Done</option>
-          </select>
-        </div>
-        <div class="field"><label>Due date</label><input id="fDue" type="date" /></div>
-      </div>
-      <div class="modal-actions">
-        <button type="button" class="btn-ghost" id="cancelBtn">Cancel</button>
-        <button type="button" class="btn-ghost btn-danger" id="delBtn" style="display:none">Delete</button>
-        <button type="submit" class="btn-primary">Save</button>
-      </div>
-    </form>
   </div>
 
   <div class="modal-bg" id="detailBg">
@@ -99,10 +63,9 @@
   </div>
 
   <div class="lightbox" id="lightbox"><img id="lbImg" alt="" /></div>
-  <div class="toast" id="toast"></div>
   <button class="theme-toggle" id="themeToggle" type="button" aria-pressed="false">Dark mode</button>
 
-  <script src="storage.js"></script>
+  <script src="shared-board.js"></script>
   <script src="dashboard.js"></script>
 </body>
 </html>
